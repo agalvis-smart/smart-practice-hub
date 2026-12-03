@@ -983,15 +983,54 @@ $("workLogBtn").onclick = async () => {
 };
 ["wTeacher","wSede","wFrom","wTo"].forEach(id => $(id).addEventListener("change", renderWorkLog));
 
+// ---------- Real Excel (.xlsx) file, built in the browser ----------
+function crc32(bytes){
+  let t = crc32.t; if (!t){ t = crc32.t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } }
+  let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = t[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function zipFiles(files){ // files: [{name, text}] → Blob (zip, no compression)
+  const enc = new TextEncoder(), parts = [], central = []; let offset = 0;
+  const u16 = n => [n & 255, (n >>> 8) & 255], u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  for (const f of files){
+    const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+    const head = [0x50,0x4B,0x03,0x04, ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0)];
+    parts.push(new Uint8Array(head), name, data);
+    central.push([0x50,0x4B,0x01,0x02, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)], name);
+    offset += head.length + name.length + data.length;
+  }
+  let size = 0; const cparts = [];
+  for (let i = 0; i < central.length; i += 2){ const a = new Uint8Array(central[i]); cparts.push(a, central[i+1]); size += a.length + central[i+1].length; }
+  const endRec = new Uint8Array([0x50,0x4B,0x05,0x06, 0,0, 0,0, ...u16(files.length), ...u16(files.length), ...u32(size), ...u32(offset), 0,0]);
+  return new Blob([...parts, ...cparts, endRec], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+function makeXlsx(sheetName, header, rows, widths){
+  const x = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+  const col = i => { let s = ""; i++; while (i){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const row = (vals, r, style) => `<row r="${r}">` + vals.map((v, i) => `<c r="${col(i)}${r}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t xml:space="preserve">${x(v)}</t></is></c>`).join("") + `</row>`;
+  const last = col(header.length - 1) + (rows.length + 1);
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${row(header, 1, 1)}${rows.map((r, i) => row(r, i + 2, 0)).join("")}</sheetData><autoFilter ref="A1:${last}"/></worksheet>`;
+  return zipFiles([
+    { name: "[Content_Types].xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+    { name: "_rels/.rels", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: "xl/workbook.xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${x(sheetName)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${x(sheetName)}'!$A$1:$${last.replace(/\d+$/, "")}$${rows.length + 1}</definedName></definedNames></workbook>` },
+    { name: "xl/_rels/workbook.xml.rels", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+    { name: "xl/styles.xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF9E1C26"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>` },
+    { name: "xl/worksheets/sheet1.xml", text: sheet }
+  ]);
+}
+
 $("wExport").onclick = () => {
   const rows = workLogRows();
-  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const lines = [["Date","Time","Branch","Teacher","ID number","Window","Section","Type","Activity title","Link","Free block"].map(q).join(";")]
-    .concat(rows.map(x => [bogotaDate(x.created_at), bogotaTime(x.created_at), x.sede, x.teacher_name, x.teacher_doc,
-      x.language === "french" ? "French" : "English", x.section, x.material_type, x.title, x.link, x.assignment_id ? "Yes" : ""].map(q).join(";")));
-  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const secName = id => (SECTIONS.find(s => s.id === id) || {}).name || id;
+  const typeName = id => (TYPES.find(t => t.id === id) || {}).name || id;
+  const header = ["Date", "Time", "Branch", "Teacher", "Activity title", "Link", "Window", "Section", "Type", "Free block"];
+  const data = rows.map(x => [bogotaDate(x.created_at), bogotaTime(x.created_at), x.sede || "", x.teacher_name, x.title, x.link || "",
+    x.language === "french" ? "French" : "English", secName(x.section), typeName(x.material_type), x.assignment_id ? "Yes" : ""]);
+  const blob = makeXlsx("Work log", header, data, [12, 8, 16, 34, 40, 60, 10, 18, 12, 11]);
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `work-log-${bogotaDate(new Date())}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  a.download = `work-log-${bogotaDate(new Date())}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 
