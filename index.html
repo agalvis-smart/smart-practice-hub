@@ -145,6 +145,28 @@
 
   .toast{max-width:90vw;text-align:center;position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(140px);background:var(--red);color:#fff;padding:14px 28px;border-radius:999px;font-weight:700;z-index:60;transition:transform .35s ease;box-shadow:var(--shadow)}
   .toast.show{transform:translateX(-50%) translateY(0)}
+  /* FREE-BLOCK BANNER */
+  .assign-wrap{max-width:1232px;margin:16px auto 0}
+  .assign{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:20px 24px;border-radius:28px;margin:10px 0;color:#fff;box-shadow:var(--shadow);animation:rise .5s ease both;background:linear-gradient(120deg,#9E1C26,#C8323E)}
+  .assign.active{animation:rise .5s ease both, glow 2.4s ease-in-out infinite}
+  .assign.upcoming{background:linear-gradient(120deg,#5B3A8E,#8155C4)}
+  .assign.overdue{background:linear-gradient(120deg,#7A0E16,#B3261E)}
+  .assign.done{background:linear-gradient(120deg,#1E6B2E,#2E9447)}
+  @keyframes glow{0%,100%{box-shadow:0 0 0 0 rgba(200,50,62,.55)}50%{box-shadow:0 0 0 12px rgba(200,50,62,0)}}
+  .assign .a-icon{font-size:2.6rem}
+  .assign .a-body{flex:1;min-width:240px}
+  .assign h3{margin:0;font-size:1.35rem}
+  .assign p{margin:4px 0 0;opacity:.95}
+  .assign .a-time{background:rgba(255,255,255,.18);border-radius:22px;padding:10px 18px;text-align:center;min-width:170px}
+  .assign .a-time .big{font-size:1.9rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+  .assign .a-time small{display:block;font-size:.85rem;opacity:.9}
+  .assign .btn{background:#fff;color:#9E1C26;border-color:#fff}
+  .assign.done .btn,.assign.upcoming .btn{display:none}
+  .pill.wait{background:#E8E1F5;color:#4B2F80}
+  .pill.prog{background:#FFF1D6;color:#8A5A00}
+  .badge-block{align-self:flex-start;background:#FFF1D6;color:#8A5A00;border-radius:999px;padding:.2em .8em;font-weight:700;font-size:.85rem}
+  .log-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .log-tools .field{margin:8px 0;flex:1;min-width:200px}
   footer{text-align:center;color:var(--muted);padding:20px;font-size:.95rem}
 </style>
 </head>
@@ -200,10 +222,13 @@
 <div class="admin-bar" id="adminBar" hidden>
   <strong>🔐 Administrator tools</strong>
   <button class="btn small primary" id="scheduleBtn">📅 Schedule a teacher</button>
+  <button class="btn small" id="workLogBtn">📊 Work log</button>
   <button class="btn small" id="recordsBtn">📋 Records</button>
   <button class="btn small" id="teachersBtn">👥 Teachers</button>
   <a class="btn small" id="sheetBtn" target="_blank" rel="noopener" hidden>📊 Open Google Sheet</a>
 </div>
+
+<div class="assign-wrap" id="assignBanners"></div>
 
 <main>
   <div class="window-intro">
@@ -287,7 +312,7 @@
 <div class="overlay" id="scheduleOverlay">
   <div class="modal" role="dialog" aria-modal="true">
     <h2>📅 Schedule a teacher</h2>
-    <p class="sub">The activity is saved in the records, in Google Sheets and in Google Calendar.</p>
+    <p class="sub">Assign a free block to create support material. The teacher sees a banner right away with the time left to upload it. It is also saved in the records, Google Sheets and Google Calendar.</p>
     <form id="scheduleForm">
       <div class="field">
         <label for="sTeacher">Teacher *</label>
@@ -295,12 +320,12 @@
       </div>
       <div class="row3">
         <div class="field"><label for="sDate">Date *</label><input id="sDate" type="date" required></div>
-        <div class="field"><label for="sTime">Time *</label><input id="sTime" type="time" step="300" required></div>
+        <div class="field"><label for="sTime">Time *</label><input id="sTime" type="time" required></div>
         <div class="field">
-          <label for="sDuration">Duration</label>
+          <label for="sDuration">Time to upload</label>
           <select id="sDuration">
             <option value="30">30 min</option><option value="45">45 min</option>
-            <option value="60" selected>1 hour</option><option value="90">1 h 30 min</option>
+            <option value="60">1 hour</option><option value="90" selected>1 h 30 min</option>
             <option value="120">2 hours</option><option value="180">3 hours</option>
           </select>
         </div>
@@ -375,6 +400,25 @@
   </div>
 </div>
 
+<!-- ================= WORK LOG ================= -->
+<div class="overlay" id="workLogOverlay">
+  <div class="modal wide" role="dialog" aria-modal="true">
+    <h2>📊 Work log</h2>
+    <p class="sub">Every material uploaded by the teachers. Click “View” to open it here.</p>
+    <div class="log-tools">
+      <div class="field"><label for="wTeacher">Teacher</label><select id="wTeacher"></select></div>
+      <div class="field"><label for="wSede">Branch</label><select id="wSede"></select></div>
+      <div class="field"><label for="wFrom">From</label><input id="wFrom" type="date"></div>
+      <div class="field"><label for="wTo">To</label><input id="wTo" type="date"></div>
+    </div>
+    <div class="table-wrap" id="workLogTable"></div>
+    <div class="modal-actions">
+      <button class="btn" id="wExport">⬇️ Download Excel</button>
+      <button class="btn ghost" data-close="workLogOverlay">Close</button>
+    </div>
+  </div>
+</div>
+
 <!-- ================= VIEWER ================= -->
 <div class="overlay" id="viewerOverlay">
   <div class="modal viewer" role="dialog" aria-modal="true">
@@ -433,7 +477,8 @@ if (SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase) {
 }
 const state = {
   lang:"english", section:"grammar", items:[], search:"", editingId:null, type:"other",
-  teacher:null, doc:null, adminKey:null, teachers:[], records:{tab:"schedules", schedules:[], logins:[]}
+  teacher:null, doc:null, adminKey:null, teachers:[], records:{tab:"schedules", schedules:[], logins:[]},
+  assignments:[], uploadFor:null
 };
 const $ = id => document.getElementById(id);
 const isAdmin = () => !!state.adminKey;
@@ -538,6 +583,7 @@ function enterApp(){
   $("loginScreen").hidden = true; $("app").hidden = false;
   updateChrome(); loadItems();
   clearInterval(pollTimer); pollTimer = setInterval(loadItems, 60000);
+  startAssignments();
 }
 function updateChrome(){
   const parts = [];
@@ -585,6 +631,7 @@ function render(){
     const canEdit = isAdmin() || (state.doc && x.teacher_doc === state.doc);
     return `<article class="card">
       <span class="tag">${t.icon} ${t.name}</span>
+      ${x.assignment_id ? `<span class="badge-block">📌 Free block</span>` : ""}
       <h4>${esc(x.title)}</h4>
       ${x.description ? `<p class="desc">${esc(x.description)}</p>` : ""}
       <div class="meta">👤 ${esc(x.teacher_name)}${x.sede ? " · 🏫 " + esc(x.sede) : ""} · 📅 ${fmtDate(x.created_at)}</div>
@@ -600,10 +647,12 @@ function render(){
 
 function renderTypes(){ $("typeGrid").innerHTML = TYPES.map(t => `<button type="button" class="type-opt ${t.id===state.type?"active":""}" data-type="${t.id}">${t.icon} ${t.name}</button>`).join(""); }
 
-function openForm(item){
+function openForm(item, forBlock){
   state.editingId = item ? item.id : null;
   $("formTitle").textContent = item ? "Edit material" : "Add material";
-  $("postingAs").textContent = item ? `👤 ${item.teacher_name}` : `👤 Posting as: ${state.teacher ? state.teacher.full_name : "Administrator"}`;
+  if (!item && !forBlock) state.uploadFor = null;
+  $("postingAs").textContent = item ? `👤 ${item.teacher_name}`
+    : (state.uploadFor ? `📌 Support material for your free block · ${state.teacher.full_name}` : `👤 Posting as: ${state.teacher ? state.teacher.full_name : "Administrator"}`);
   $("fLang").value = item ? item.language : state.lang;
   $("fSection").value = item ? item.section : state.section;
   $("fTitle").value = item ? item.title : "";
@@ -629,9 +678,12 @@ $("materialForm").addEventListener("submit", async e => {
   $("saveBtn").disabled = true;
   try{
     if (state.editingId) await rpc("update_material", { ...args, p_id: state.editingId });
-    else await rpc("add_material", args);
+    else await rpc("add_material", { ...args, p_assignment: state.uploadFor });
     closeModal("formOverlay");
-    toast(state.editingId ? "Material updated ✔" : "Material added ✔");
+    const hadBlock = !state.editingId && state.assignments.some(a => !a.completed_at && new Date(a.start_at) <= new Date());
+    toast(state.editingId ? "Material updated ✔" : (state.uploadFor || hadBlock ? "Material received for your free block ✔ Thank you!" : "Material added ✔"), 4000);
+    state.uploadFor = null;
+    if (state.doc) loadAssignments();
     state.lang = args.p_language; state.section = args.p_section; state.editingId = null;
     loadItems();
   }catch(err){ toast("Could not save: " + err.message, 8000); }
@@ -728,6 +780,10 @@ $("sTeacher").addEventListener("change", () => {
   const t = state.teachers.find(t => t.doc_id === $("sTeacher").value);
   if (t && t.sede) $("sSede").value = t.sede;
 });
+$("scheduleForm").addEventListener("invalid", e => {
+  const label = document.querySelector(`label[for="${e.target.id}"]`);
+  toast("Please fill in: " + (label ? label.textContent.replace("*","").trim() : "required field"), 4000);
+}, true);
 $("scheduleForm").addEventListener("submit", async e => {
   e.preventDefault();
   $("scheduleSave").disabled = true;
@@ -735,7 +791,8 @@ $("scheduleForm").addEventListener("submit", async e => {
     await rpc("admin_add_schedule", { p_key: state.adminKey, p_doc: $("sTeacher").value, p_date: $("sDate").value,
       p_time: $("sTime").value, p_duration: Number($("sDuration").value), p_sede: $("sSede").value || null, p_comments: $("sComments").value.trim() || null });
     closeModal("scheduleOverlay");
-    toast("Teacher scheduled ✔ Saved in records, Google Sheets and Calendar", 5000);
+    notifyTeacher($("sTeacher").value);
+    toast("Teacher scheduled ✔ The teacher will see the banner right away", 5000);
   }catch(err){ toast("Could not schedule: " + err.message, 8000); }
   $("scheduleSave").disabled = false;
 });
@@ -748,7 +805,7 @@ $("recordsBtn").onclick = async () => {
   $("recordsTable").innerHTML = `<p style="padding:16px">Loading…</p>`;
   try{
     const [sch, logs] = await Promise.all([
-      rpc("admin_list_schedules", { p_key: state.adminKey }),
+      rpc("admin_list_assignments", { p_key: state.adminKey }),
       rpc("admin_list_access", { p_key: state.adminKey, p_limit: 500 })
     ]);
     state.records.schedules = sch || []; state.records.logins = logs || [];
@@ -764,10 +821,12 @@ function renderRecords(){
   const f = $("rFilter").value;
   if (state.records.tab === "schedules"){
     const rows = state.records.schedules.filter(r => !f || r.teacher_name === f);
-    $("recordsTable").innerHTML = rows.length ? `<table><thead><tr><th>Date</th><th>Time</th><th>Duration</th><th>Branch</th><th>Teacher</th><th>Comments</th><th></th></tr></thead><tbody>${
-      rows.map(r => `<tr><td style="white-space:nowrap">${esc(fmtDay(r.activity_date))}</td><td>${esc(String(r.activity_time).slice(0,5))}</td><td>${r.duration_minutes} min</td>
+    $("recordsTable").innerHTML = rows.length ? `<table><thead><tr><th>Date</th><th>Time</th><th>Time to upload</th><th>Branch</th><th>Teacher</th><th>Comments</th><th>Status</th><th>Material</th><th></th></tr></thead><tbody>${
+      rows.map(r => { const link = safeUrl(r.material_link); return `<tr><td style="white-space:nowrap">${esc(fmtDay(r.activity_date))}</td><td>${esc(String(r.activity_time).slice(0,5))}</td><td>${r.duration_minutes} min</td>
         <td>${esc(r.sede || "—")}</td><td>${esc(r.teacher_name)}</td><td style="white-space:pre-line">${esc(r.comments || "")}</td>
-        <td><button class="btn small danger" data-sdel="${r.id}">🗑</button></td></tr>`).join("")
+        <td>${statusPill(r.status)}</td>
+        <td>${r.material_title ? esc(r.material_title) + (link ? `<br><button class="btn small primary" data-viewurl="${esc(link)}" data-viewtitle="${esc(r.material_title)}">👁 View</button>` : "") : "—"}</td>
+        <td><button class="btn small danger" data-sdel="${r.id}">🗑</button></td></tr>`; }).join("")
     }</tbody></table>` : `<p style="padding:16px;color:var(--muted)">No schedules yet.</p>`;
   } else {
     const rows = state.records.logins.filter(r => !f || r.teacher_name === f);
@@ -776,6 +835,165 @@ function renderRecords(){
     }</tbody></table>` : `<p style="padding:16px;color:var(--muted)">No logins yet.</p>`;
   }
 }
+
+/* =====================================================
+   FREE BLOCK · TEACHER BANNER (real time)
+   ===================================================== */
+let assignPoll = null, assignTick = null, assignChannel = null, knownAssign = null;
+
+function startAssignments(){
+  clearInterval(assignPoll); clearInterval(assignTick);
+  if (!state.doc){ $("assignBanners").innerHTML = ""; return; }
+  loadAssignments();
+  assignPoll = setInterval(loadAssignments, 30000);
+  assignTick = setInterval(renderBanners, 1000);
+  try{
+    if (db.channel && !assignChannel){
+      assignChannel = db.channel("assign-" + state.doc)
+        .on("broadcast", { event: "assigned" }, () => loadAssignments())
+        .subscribe();
+    }
+  }catch(e){}
+}
+
+async function loadAssignments(){
+  if (!state.doc) return;
+  try{
+    const list = await rpc("my_assignments", { p_doc: state.doc }) || [];
+    const pendingIds = list.filter(a => !a.completed_at).map(a => a.id);
+    if (knownAssign && pendingIds.some(id => !knownAssign.includes(id))) alertNewAssignment();
+    knownAssign = pendingIds;
+    state.assignments = list;
+    renderBanners();
+  }catch(e){ console.warn(e); }
+}
+
+function alertNewAssignment(){
+  toast("📌 You have a new free block assigned!", 6000);
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, .25].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; g.gain.setValueAtTime(.15, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + t + .2);
+      o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .2); });
+  }catch(e){}
+  $("assignBanners").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function fmtLeft(ms){
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return `${h}:${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}`;
+}
+function fmtClock(d){ return new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }
+function fmtDur(min){ const h = Math.floor(min / 60), m = min % 60; return (h ? h + " h " : "") + (m ? m + " min" : "").trim(); }
+
+function renderBanners(){
+  const now = Date.now();
+  let pendingActive = 0;
+  const html = state.assignments.map(a => {
+    const start = new Date(a.start_at).getTime(), end = new Date(a.deadline_at).getTime();
+    const where = `${a.sede ? "🏫 " + esc(a.sede) + " · " : ""}🕑 ${fmtClock(a.start_at)} – ${fmtClock(a.deadline_at)}`;
+    const note = a.comments ? `<p>📝 ${esc(a.comments)}</p>` : "";
+    let cls, icon, title, text, timeBox;
+    if (a.completed_at){
+      cls = "done"; icon = "✅"; title = "Support material received. Thank you!";
+      text = `<p>${a.material_title ? "“" + esc(a.material_title) + "” · " : ""}${where}</p>`;
+      timeBox = `<div class="a-time"><div class="big">✔</div><small>Done</small></div>`;
+    } else if (now < start){
+      cls = "upcoming"; icon = "🗓️"; title = "You have a free block coming up";
+      text = `<p>${where}</p><p>You will have <strong>${fmtDur(a.duration_minutes)}</strong> to create and upload your support material.</p>${note}`;
+      timeBox = `<div class="a-time"><div class="big">${fmtLeft(start - now)}</div><small>until it starts</small></div>`;
+    } else if (now <= end){
+      cls = "active"; icon = "⏳"; pendingActive++;
+      title = "Free block: create your support material";
+      text = `<p>You have <strong>${fmtDur(a.duration_minutes)}</strong> to upload it. ${where}</p>${note}`;
+      timeBox = `<div class="a-time"><div class="big">${fmtLeft(end - now)}</div><small>time left</small></div>`;
+    } else {
+      cls = "overdue"; icon = "⚠️"; pendingActive++;
+      title = "Time is up: please upload your support material";
+      text = `<p>The free block ended at ${fmtClock(a.deadline_at)}. Upload it as soon as possible. ${a.sede ? "🏫 " + esc(a.sede) : ""}</p>${note}`;
+      timeBox = `<div class="a-time"><div class="big">0:00:00</div><small>late</small></div>`;
+    }
+    return `<div class="assign ${cls}" role="status">
+      <div class="a-icon">${icon}</div>
+      <div class="a-body"><h3>${title}</h3>${text}</div>
+      ${timeBox}
+      <button class="btn" data-upload-for="${a.id}">⬆️ Upload my material</button>
+    </div>`;
+  }).join("");
+  if ($("assignBanners").innerHTML !== html) $("assignBanners").innerHTML = html;
+  const base = "Smart Practice Hub · Academia de Idiomas Smart";
+  document.title = pendingActive ? "⏳ Free block · " + base : base;
+}
+
+// Admin → tells the teacher's page to refresh immediately
+async function notifyTeacher(doc){
+  if (!doc || !db.channel) return;
+  try{
+    const ch = db.channel("assign-" + doc);
+    await new Promise(resolve => {
+      const t = setTimeout(resolve, 5000);
+      ch.subscribe(st => {
+        if (st === "SUBSCRIBED") Promise.resolve(ch.send({ type: "broadcast", event: "assigned", payload: {} })).finally(() => { clearTimeout(t); resolve(); });
+      });
+    });
+    db.removeChannel(ch);
+  }catch(e){}
+}
+
+function statusPill(s){
+  const map = { on_time:["on","✔ On time"], late:["prog","⏰ Late"], upcoming:["wait","🗓️ Upcoming"], in_progress:["prog","⏳ In progress"], missed:["off","✖ Not uploaded"] };
+  const [c, t] = map[s] || ["wait", s || "—"];
+  return `<span class="pill ${c}">${t}</span>`;
+}
+
+/* =====================================================
+   ADMIN · WORK LOG
+   ===================================================== */
+function bogotaDate(d){ return new Date(d).toLocaleDateString("en-CA", { timeZone: "America/Bogota" }); }
+function bogotaTime(d){ return new Date(d).toLocaleTimeString("en-GB", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit" }); }
+
+function workLogRows(){
+  const t = $("wTeacher").value, s = $("wSede").value, from = $("wFrom").value, to = $("wTo").value;
+  return state.items.filter(x => {
+    const d = bogotaDate(x.created_at);
+    return (!t || x.teacher_name === t) && (!s || (x.sede || "") === s) && (!from || d >= from) && (!to || d <= to);
+  });
+}
+
+function renderWorkLog(){
+  const rows = workLogRows();
+  const secName = id => (SECTIONS.find(s => s.id === id) || {}).name || id;
+  $("workLogTable").innerHTML = rows.length ? `<table><thead><tr><th>Date</th><th>Time</th><th>Branch</th><th>Teacher</th><th>Activity title</th><th>Link</th><th></th></tr></thead><tbody>${
+    rows.map(x => { const link = safeUrl(x.link); return `<tr>
+      <td style="white-space:nowrap">${esc(fmtDay(bogotaDate(x.created_at)))}</td><td>${esc(bogotaTime(x.created_at))}</td>
+      <td>${esc(x.sede || "—")}</td><td>${esc(x.teacher_name)}</td>
+      <td><strong>${esc(x.title)}</strong><br><small style="color:var(--muted)">${x.language === "french" ? "French" : "English"} · ${esc(secName(x.section))}${x.assignment_id ? " · 📌 Free block" : ""}</small></td>
+      <td style="max-width:260px;word-break:break-all">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a>` : "—"}</td>
+      <td>${link ? `<button class="btn small primary" data-view="${x.id}">👁 View</button>` : ""}</td></tr>`; }).join("")
+  }</tbody></table>` : `<p style="padding:16px;color:var(--muted)">No materials match these filters.</p>`;
+}
+
+$("workLogBtn").onclick = async () => {
+  await loadItems();
+  const names = [...new Set(state.items.map(x => x.teacher_name))].sort();
+  const sedes = [...new Set(state.items.map(x => x.sede).filter(Boolean))].sort();
+  $("wTeacher").innerHTML = `<option value="">All teachers</option>` + names.map(n => `<option>${esc(n)}</option>`).join("");
+  $("wSede").innerHTML = `<option value="">All branches</option>` + sedes.map(n => `<option>${esc(n)}</option>`).join("");
+  renderWorkLog(); openModal("workLogOverlay");
+};
+["wTeacher","wSede","wFrom","wTo"].forEach(id => $(id).addEventListener("change", renderWorkLog));
+
+$("wExport").onclick = () => {
+  const rows = workLogRows();
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [["Date","Time","Branch","Teacher","ID number","Window","Section","Type","Activity title","Link","Free block"].map(q).join(";")]
+    .concat(rows.map(x => [bogotaDate(x.created_at), bogotaTime(x.created_at), x.sede, x.teacher_name, x.teacher_doc,
+      x.language === "french" ? "French" : "English", x.section, x.material_type, x.title, x.link, x.assignment_id ? "Yes" : ""].map(q).join(";")));
+  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = `work-log-${bogotaDate(new Date())}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
 
 /* =====================================================
    THEME & EVENTS
@@ -799,6 +1017,8 @@ document.addEventListener("click", async e => {
   if (b.dataset.edit) openForm(find(b.dataset.edit));
   if (b.dataset.del) deleteItem(find(b.dataset.del));
   if (b.dataset.rtab){ state.records.tab = b.dataset.rtab; renderRecords(); }
+  if (b.dataset.uploadFor){ state.uploadFor = b.dataset.uploadFor; openForm(null, true); }
+  if (b.dataset.viewurl) openViewer({ title: b.dataset.viewtitle || "Material", link: b.dataset.viewurl });
   if (b.dataset.sdel){
     if (!confirm("Delete this schedule from the records?")) return;
     try{ await rpc("admin_delete_schedule", { p_key: state.adminKey, p_id: b.dataset.sdel });
