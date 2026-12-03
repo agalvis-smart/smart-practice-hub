@@ -47,7 +47,8 @@
   .brand-title{flex:1;min-width:200px}
   .brand-title h1{margin:0;font-size:1.6rem;font-weight:800;color:var(--red)}
   .brand-title p{margin:0;color:var(--muted);font-size:1rem}
-  .user-chip{background:var(--red-soft);color:var(--red);border-radius:999px;padding:.55em 1.2em;font-weight:800;font-size:1rem}
+  .user-chip{background:var(--red-soft);color:var(--red);border-radius:999px;padding:.55em 1.2em;font-weight:800;font-size:1rem;max-width:460px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  @media(max-width:900px){.user-chip{max-width:100%;white-space:normal}}
 
   /* LOGIN */
   .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
@@ -64,6 +65,7 @@
   .lang-switch{max-width:1280px;margin:22px auto 0;padding:0 24px;display:flex;gap:8px;flex-wrap:wrap}
   .lang-tab{flex:1;min-width:240px;min-height:70px;border-radius:999px;border:3px solid var(--red);background:var(--surface);color:var(--red);font-weight:800;font-size:1.2rem;cursor:pointer;transition:all .3s ease;margin:.3em}
   .lang-tab.active{background:var(--red);color:#fff;box-shadow:var(--shadow)}
+  .lang-code{display:inline-block;border:2px solid currentColor;border-radius:10px;padding:0 .45em;margin-right:.45em;font-size:.95rem;letter-spacing:.05em}
 
   .admin-bar{max-width:1232px;margin:16px auto 0;padding:10px 18px;background:var(--red-soft);border:2px dashed var(--red);border-radius:28px;display:flex;align-items:center;flex-wrap:wrap}
   .admin-bar strong{color:var(--red);margin:0 10px}
@@ -186,6 +188,13 @@
         <button class="btn primary block" type="submit">Enter</button>
       </form>
 
+      <form id="pinForm" hidden>
+        <p>🔐 This account requires your personal PIN.</p>
+        <input id="loginPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN" required>
+        <button class="btn primary block" type="submit">Enter</button>
+        <button class="linklike" type="button" id="pinBack">← Back</button>
+      </form>
+
       <form id="adminLoginForm" hidden>
         <p>Administrators: enter the master key.</p>
         <input id="loginKey" type="password" autocomplete="current-password" placeholder="Master key" aria-label="Master key" required>
@@ -215,8 +224,8 @@
 </header>
 
 <div class="lang-switch" role="tablist">
-  <button class="lang-tab active" data-lang="english" role="tab">🇬🇧 English Teachers</button>
-  <button class="lang-tab" data-lang="french" role="tab">🇫🇷 French Teachers</button>
+  <button class="lang-tab active" data-lang="english" role="tab"><span class="lang-code">EN</span>English Teachers</button>
+  <button class="lang-tab" data-lang="french" role="tab"><span class="lang-code">FR</span>French Teachers</button>
 </div>
 
 <div class="admin-bar" id="adminBar" hidden>
@@ -381,6 +390,17 @@
           <div class="field"><label for="tSede">Branch (sede)</label><input id="tSede" list="sedeList"></div>
           <div class="field"><label for="tEmail">Email <small>(optional, for calendar invitations)</small></label><input id="tEmail" type="email"></div>
         </div>
+        <div class="row">
+          <div class="field"><label for="tLang">Language</label>
+            <select id="tLang"><option value="english">English</option><option value="french">French</option><option value="both">English and French</option></select></div>
+          <div class="field master-only"><label for="tRole">Role</label>
+            <select id="tRole"><option value="teacher">Teacher</option><option value="admin">Academic assistant (admin tools)</option></select></div>
+        </div>
+        <div class="row master-only" id="tPinRow">
+          <div class="field"><label for="tPin">Personal PIN <small>(only for academic assistants, 4 to 8 digits)</small></label>
+            <input id="tPin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="Leave empty to keep the current PIN"></div>
+          <div class="field"><label>&nbsp;</label><p class="sub" style="margin:10px 0 0">Only the master key can create assistants, change roles and set PINs.</p></div>
+        </div>
         <div class="modal-actions" style="margin-top:0">
           <button type="button" class="btn ghost small" id="tReset">Clear</button>
           <button type="submit" class="btn primary small">💾 Save teacher</button>
@@ -390,7 +410,7 @@
 
     <div class="box">
       <h3>Add many at once</h3>
-      <p class="sub" style="margin-top:6px">One teacher per line: <strong>ID, Full name, Branch, Email</strong> (branch and email are optional). You can copy the rows from Excel.</p>
+      <p class="sub" style="margin-top:6px">One teacher per line: <strong>ID, Full name, Branch, Email, Language</strong> (the last three are optional; language: English, French or Both). You can copy the rows from Excel.</p>
       <div class="field"><textarea id="bulkTeachers" placeholder="1020304050, Laura Gómez, Sede Norte, laura@mail.com&#10;52123456, Pierre Martin, Sede Sur"></textarea></div>
       <div class="modal-actions" style="margin-top:0"><button class="btn small primary" id="bulkImport">⬆️ Import list</button></div>
     </div>
@@ -545,7 +565,10 @@ $("teacherLoginForm").addEventListener("submit", async e => {
   const btn = e.submitter; btn.disabled = true; $("loginMsg").textContent = "";
   try{
     const doc = $("loginDoc").value.trim();
-    state.teacher = await rpc("teacher_login", { p_doc: doc, p_log: true });
+    const res = await rpc("teacher_login", { p_doc: doc, p_log: true });
+    if (res && res.needs_pin){ showPinStep(doc); btn.disabled = false; return; }
+    if (res && res.error) throw new Error(res.error);
+    state.teacher = res;
     state.doc = state.teacher.doc_id; ssSet("smart_doc", state.doc);
     $("loginDoc").value = "";
     enterApp(); toast(`Welcome, ${state.teacher.full_name}!`);
@@ -554,10 +577,39 @@ $("teacherLoginForm").addEventListener("submit", async e => {
 });
 
 async function tryAdmin(key){
-  const ok = await rpc("admin_login", { p_key: key });
-  if (!ok) throw new Error("Invalid master key.");
-  state.adminKey = key; ssSet("smart_admin", key);
+  const role = await rpc("admin_role", { p_key: key });
+  if (!role) throw new Error("Invalid master key.");
+  state.adminKey = key; state.role = role; ssSet("smart_admin", key);
 }
+
+// ---- Academic assistants: second step with personal PIN ----
+let pendingDoc = null;
+function showPinStep(doc){
+  pendingDoc = doc;
+  $("teacherLoginForm").hidden = true; $("toggleLoginMode").hidden = true; $("pinForm").hidden = false;
+  $("loginMsg").textContent = ""; $("loginPin").value = ""; setTimeout(() => $("loginPin").focus(), 100);
+}
+function hidePinStep(){
+  pendingDoc = null;
+  $("pinForm").hidden = true; $("teacherLoginForm").hidden = false; $("toggleLoginMode").hidden = false;
+  $("loginMsg").textContent = ""; $("loginDoc").focus();
+}
+$("pinBack").onclick = hidePinStep;
+$("pinForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = e.submitter; btn.disabled = true; $("loginMsg").textContent = "";
+  try{
+    const pin = $("loginPin").value.trim();
+    const res = await rpc("teacher_login", { p_doc: pendingDoc, p_log: true, p_pin: pin });
+    if (!res || res.error) throw new Error(res ? res.error : "Could not log in.");
+    state.teacher = res; state.doc = res.doc_id;
+    state.adminKey = res.doc_id + ":" + pin; state.role = "assistant";
+    ssSet("smart_doc", state.doc); ssSet("smart_admin", state.adminKey);
+    $("loginPin").value = ""; $("loginDoc").value = ""; hidePinStep();
+    enterApp(); toast(`Welcome, ${state.teacher.full_name}!`);
+  }catch(err){ $("loginMsg").textContent = err.message; $("loginPin").value = ""; $("loginPin").focus(); }
+  btn.disabled = false;
+});
 
 $("adminLoginForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -585,11 +637,24 @@ function enterApp(){
   clearInterval(pollTimer); pollTimer = setInterval(loadItems, 60000);
   startAssignments();
 }
+// Academic assistants get admin tools with their own ID
+function applyRole(){ /* assistants now log in with ID + personal PIN */ }
+// Windows a user may see: admins see both; teachers only their language
+function allowedLangs(){
+  if (isAdmin() || !state.teacher) return ["english", "french"];
+  const l = state.teacher.language || "english";
+  return l === "both" ? ["english", "french"] : [l];
+}
+
 function updateChrome(){
   const parts = [];
   if (state.teacher) parts.push(`👤 ${state.teacher.full_name}${state.teacher.sede ? " · " + state.teacher.sede : ""}`);
-  if (isAdmin()) parts.push("🔐 Admin");
+  if (isAdmin()) parts.push(state.role === "assistant" ? "🔐 Assistant" : "🔐 Admin");
   $("userChip").textContent = parts.join("  ·  ");
+  const langs = allowedLangs();
+  if (!langs.includes(state.lang)) state.lang = langs[0];
+  document.querySelectorAll(".lang-tab").forEach(b => b.hidden = !langs.includes(b.dataset.lang));
+  [...$("fLang").options].forEach(o => { o.hidden = o.disabled = !langs.includes(o.value); });
   $("adminBar").hidden = !isAdmin();
   $("adminEnterBtn").hidden = isAdmin();
   const sheet = safeUrl(GOOGLE_SHEET_LINK);
@@ -608,6 +673,7 @@ async function loadItems(){
 }
 
 function render(){
+  if (!allowedLangs().includes(state.lang)) state.lang = allowedLangs()[0];
   $("windowTitle").textContent = state.lang === "english" ? "English Practice Materials" : "French Practice Materials";
   document.querySelectorAll(".lang-tab").forEach(b => b.classList.toggle("active", b.dataset.lang === state.lang));
   const inLang = state.items.filter(x => x.language === state.lang);
@@ -653,7 +719,7 @@ function openForm(item, forBlock){
   if (!item && !forBlock) state.uploadFor = null;
   $("postingAs").textContent = item ? `👤 ${item.teacher_name}`
     : (state.uploadFor ? `📌 Support material for your free block · ${state.teacher.full_name}` : `👤 Posting as: ${state.teacher ? state.teacher.full_name : "Administrator"}`);
-  $("fLang").value = item ? item.language : state.lang;
+  $("fLang").value = item ? item.language : (allowedLangs().includes(state.lang) ? state.lang : allowedLangs()[0]);
   $("fSection").value = item ? item.section : state.section;
   $("fTitle").value = item ? item.title : "";
   $("fDesc").value = item ? (item.description || "") : "";
@@ -715,13 +781,15 @@ async function loadTeachers(){
 
 function renderTeachers(){
   if (!state.teachers.length){ $("teachersTable").innerHTML = `<p style="padding:16px;color:var(--muted)">No teachers yet. Add the first one above.</p>`; return; }
-  $("teachersTable").innerHTML = `<table><thead><tr><th>ID number</th><th>Name</th><th>Branch</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>${
+  $("teachersTable").innerHTML = `<table><thead><tr><th>ID number</th><th>Name</th><th>Branch</th><th>Email</th><th>Language</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>${
     state.teachers.map(t => `<tr>
       <td>${esc(t.doc_id)}</td><td>${esc(t.full_name)}</td><td>${esc(t.sede || "—")}</td><td>${esc(t.email || "—")}</td>
+      <td>${t.language === "french" ? "FR" : t.language === "both" ? "EN · FR" : "EN"}</td>
+      <td>${t.is_admin ? `<span class="pill prog">🔐 Assistant</span>${t.has_pin ? "" : `<br><small style="color:#B3261E">⚠️ No PIN yet</small>`}` : "Teacher"}</td>
       <td><span class="pill ${t.active?"on":"off"}">${t.active?"Active":"Inactive"}</span></td>
-      <td style="white-space:nowrap">
+      <td style="white-space:nowrap">${t.is_admin && state.role !== "master" ? `<small style="color:var(--muted)">🔒 Master key only</small>` : `
         <button class="btn small ghost" data-tedit="${esc(t.doc_id)}">✏️ Edit</button>
-        <button class="btn small ${t.active?"danger":""}" data-ttoggle="${esc(t.doc_id)}">${t.active?"⛔ Deactivate":"✅ Activate"}</button>
+        <button class="btn small ${t.active?"danger":""}" data-ttoggle="${esc(t.doc_id)}">${t.active?"⛔ Deactivate":"✅ Activate"}</button>`}
       </td></tr>`).join("")
   }</tbody></table>`;
 }
@@ -730,20 +798,25 @@ function resetTeacherForm(){ $("teacherForm").reset(); $("tDoc").readOnly = fals
 $("tReset").onclick = resetTeacherForm;
 
 $("teachersBtn").onclick = async () => {
+  document.querySelectorAll("#teachersOverlay .master-only").forEach(el => el.hidden = state.role !== "master");
   openModal("teachersOverlay"); resetTeacherForm();
   $("teachersTable").innerHTML = `<p style="padding:16px">Loading…</p>`;
   try{ await loadTeachers(); renderTeachers(); }catch(err){ toast(err.message, 6000); }
 };
 
 async function saveTeacher(t){
-  await rpc("admin_upsert_teacher", { p_key: state.adminKey, p_doc: t.doc, p_name: t.name, p_sede: t.sede || null, p_email: t.email || null, p_active: t.active !== false });
+  await rpc("admin_upsert_teacher", { p_key: state.adminKey, p_doc: t.doc, p_name: t.name, p_sede: t.sede || null, p_email: t.email || null, p_active: t.active !== false,
+    p_language: t.language || "english", p_is_admin: !!t.is_admin, p_pin: t.pin || null });
 }
 
 $("teacherForm").addEventListener("submit", async e => {
   e.preventDefault();
   const existing = state.teachers.find(t => t.doc_id === $("tDoc").value.replace(/[^0-9A-Za-z]/g,""));
   try{
-    await saveTeacher({ doc:$("tDoc").value, name:$("tName").value, sede:$("tSede").value, email:$("tEmail").value, active: existing ? existing.active : true });
+    await saveTeacher({ doc:$("tDoc").value, name:$("tName").value, sede:$("tSede").value, email:$("tEmail").value, active: existing ? existing.active : true,
+      language: $("tLang").value,
+      is_admin: state.role === "master" ? $("tRole").value === "admin" : (existing ? existing.is_admin : false),
+      pin: state.role === "master" ? $("tPin").value.trim() : null });
     toast("Teacher saved ✔"); resetTeacherForm(); await loadTeachers(); renderTeachers();
   }catch(err){ toast(err.message, 6000); }
 });
@@ -755,7 +828,10 @@ $("bulkImport").onclick = async () => {
   let ok = 0; const failed = [];
   for (const line of lines){
     const p = line.split(/\t|,|;/).map(s => s.trim());
-    try{ await saveTeacher({ doc:p[0], name:p[1], sede:p[2], email:p[3] }); ok++; }
+    const lg = (p[4] || "").toLowerCase();
+    const language = /^(fr|french|franc)/.test(lg) ? "french" : /^(both|ambos|en.*fr)/.test(lg) ? "both" : "english";
+    const existing = state.teachers.find(t => t.doc_id === String(p[0] || "").replace(/[^0-9A-Za-z]/g, ""));
+    try{ await saveTeacher({ doc:p[0], name:p[1], sede:p[2], email:p[3], language: p[4] ? language : (existing ? existing.language : "english"), is_admin: existing ? existing.is_admin : false }); ok++; }
     catch(err){ failed.push(p[0] || line); }
   }
   $("bulkImport").disabled = false;
@@ -859,7 +935,7 @@ function startAssignments(){
 async function loadAssignments(){
   if (!state.doc) return;
   try{
-    const list = await rpc("my_assignments", { p_doc: state.doc }) || [];
+    const list = await rpc("my_assignments", { p_doc: state.doc, p_key: state.adminKey }) || [];
     const pendingIds = list.filter(a => !a.completed_at).map(a => a.id);
     if (knownAssign && pendingIds.some(id => !knownAssign.includes(id))) alertNewAssignment();
     knownAssign = pendingIds;
@@ -1068,11 +1144,12 @@ document.addEventListener("click", async e => {
     const t = state.teachers.find(t => t.doc_id === b.dataset.tedit); if (!t) return;
     $("tDoc").value = t.doc_id; $("tDoc").readOnly = true; $("tName").value = t.full_name;
     $("tSede").value = t.sede || ""; $("tEmail").value = t.email || "";
+    $("tLang").value = t.language || "english"; $("tRole").value = t.is_admin ? "admin" : "teacher"; $("tPin").value = "";
     $("tFormTitle").textContent = "Edit teacher"; $("tName").focus();
   }
   if (b.dataset.ttoggle){
     const t = state.teachers.find(t => t.doc_id === b.dataset.ttoggle); if (!t) return;
-    try{ await saveTeacher({ doc:t.doc_id, name:t.full_name, sede:t.sede, email:t.email, active: !t.active });
+    try{ await saveTeacher({ doc:t.doc_id, name:t.full_name, sede:t.sede, email:t.email, active: !t.active, language: t.language, is_admin: t.is_admin });
       await loadTeachers(); renderTeachers(); toast(t.active ? "Teacher deactivated" : "Teacher activated"); }
     catch(err){ toast(err.message, 6000); }
   }
@@ -1096,7 +1173,12 @@ document.addEventListener("keydown", e => {
   if (!db){ showLogin("The page is not connected to Supabase yet."); return; }
   const doc = ssGet("smart_doc"), key = ssGet("smart_admin");
   try{ if (key) await tryAdmin(key); }catch(e){ ssDel("smart_admin"); state.adminKey = null; }
-  try{ if (doc){ state.teacher = await rpc("teacher_login", { p_doc: doc, p_log: false }); state.doc = state.teacher.doc_id; } }
+  try{ if (doc){
+    const k = state.adminKey || "";
+    const pin = k.includes(":") && k.split(":")[0] === doc ? k.split(":")[1] : null;
+    const res = await rpc("teacher_login", { p_doc: doc, p_log: false, p_pin: pin });
+    if (!res || res.needs_pin || res.error) throw new Error("login again");
+    state.teacher = res; state.doc = res.doc_id; } }
   catch(e){ ssDel("smart_doc"); state.teacher = null; }
   if (state.teacher || state.adminKey) enterApp(); else showLogin();
 })();
